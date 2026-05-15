@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QA Co-Pilot | RAG Explorer</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #0a0a0c;
+            --panel: #16161e;
+            --accent: #7aa2f7;
+            --success: #9ece6a;
+            --warning: #e0af68;
+            --error: #f7768e;
+            --text: #c0caf5;
+            --text-dim: #565f89;
+            --border: #292e42;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            overflow-x: hidden;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 3rem;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 1rem;
+        }
+
+        .logo {
+            font-size: 1.5rem;
+            font-weight: 700;
+            letter-spacing: -1px;
+            color: var(--accent);
+        }
+
+        .badge {
+            background: rgba(122, 162, 247, 0.1);
+            color: var(--accent);
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            border: 1px solid var(--accent);
+        }
+
+        .explorer-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2rem;
+        }
+
+        .search-box {
+            grid-column: 1 / -1;
+            background: var(--panel);
+            padding: 2rem;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            display: flex;
+            gap: 1rem;
+        }
+
+        input {
+            flex: 1;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            padding: 1rem;
+            border-radius: 8px;
+            color: white;
+            font-size: 1rem;
+            outline: none;
+            transition: border 0.3s;
+        }
+
+        input:focus { border-color: var(--accent); }
+
+        button {
+            background: var(--accent);
+            color: var(--bg);
+            border: none;
+            padding: 0 2rem;
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: opacity 0.3s;
+        }
+
+        button:hover { opacity: 0.9; }
+
+        .panel-title {
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            color: var(--text-dim);
+            margin-bottom: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            height: 600px;
+            overflow-y: auto;
+        }
+
+        .chunk-card {
+            background: rgba(0,0,0,0.2);
+            border-left: 4px solid var(--accent);
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-radius: 4px;
+        }
+
+        .chunk-meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75rem;
+            color: var(--text-dim);
+            margin-bottom: 0.5rem;
+            font-family: 'Fira Code', monospace;
+        }
+
+        .chunk-text {
+            font-size: 0.9rem;
+            white-space: pre-wrap;
+            font-family: 'Fira Code', monospace;
+        }
+
+        .answer-area {
+            background: rgba(122, 162, 247, 0.05);
+            padding: 1.5rem;
+            border-radius: 8px;
+            border: 1px solid rgba(122, 162, 247, 0.2);
+        }
+
+        .loader {
+            display: none;
+            color: var(--accent);
+            font-family: 'Fira Code', monospace;
+            text-align: center;
+            margin-top: 2rem;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="logo">RAG_EXPLORER <span style="color:white">v1.0</span></div>
+            <div class="badge">Connected to Local Backend</div>
+        </header>
+
+        <div class="search-box">
+            <input type="text" id="queryInput" placeholder="Enter a technical question to debug retrieval...">
+            <button onclick="runQuery()">DIAGNOSE</button>
+        </div>
+
+        <div id="loader" class="loader"> [SCANNING QDRANT CLOUD...] </div>
+
+        <div class="explorer-grid" id="results" style="margin-top: 2rem; display: none;">
+            <div>
+                <h3 class="panel-title"><span>🔍</span> Retrieved Chunks (Context)</h3>
+                <div class="panel" id="chunkPanel">
+                    <!-- Chunks go here -->
+                </div>
+            </div>
+
+            <div>
+                <h3 class="panel-title"><span>🤖</span> Final LLM Output (Groq Refined)</h3>
+                <div class="panel" id="answerPanel">
+                    <div class="answer-area" id="answerContent">
+                        <!-- Answer goes here -->
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        async function runQuery() {
+            const query = document.getElementById('queryInput').value;
+            if (!query) return;
+
+            const loader = document.getElementById('loader');
+            const results = document.getElementById('results');
+            const chunkPanel = document.getElementById('chunkPanel');
+            const answerContent = document.getElementById('answerContent');
+
+            loader.style.display = 'block';
+            results.style.display = 'none';
+
+            try {
+                const response = await fetch('http://localhost:8000/api/query/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question: query, top_k: 5 })
+                });
+
+                const data = await response.json();
+
+                // Render Answer
+                answerContent.innerHTML = `<p>${data.answer}</p>`;
+
+                // Render Chunks
+                chunkPanel.innerHTML = '';
+                data.sources.forEach((doc, index) => {
+                    const card = document.createElement('div');
+                    card.className = 'chunk-card';
+                    card.innerHTML = `
+                        <div class="chunk-meta">
+                            <span>RANK #${index + 1}</span>
+                            <span>SCORE: ${doc.score.toFixed(4)}</span>
+                        </div>
+                        <div class="chunk-meta">
+                            <span>SOURCE: ${doc.source}</span>
+                        </div>
+                        <div class="chunk-text">${escapeHtml(doc.text)}</div>
+                    `;
+                    chunkPanel.appendChild(card);
+                });
+
+                loader.style.display = 'none';
+                results.style.display = 'grid';
+
+            } catch (err) {
+                alert('Error connecting to backend. Is it running?');
+                loader.style.display = 'none';
+            }
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
